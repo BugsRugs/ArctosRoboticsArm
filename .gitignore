@@ -1,0 +1,22 @@
+# colcon / ROS 2 workspace
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.py[cod]
+.Python
+*.egg-info/
+.eggs/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Misc
+*.bak

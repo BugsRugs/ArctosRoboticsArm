@@ -1,0 +1,32 @@
+digraph G {
+node [shape=box];
+"base_link" [label="base_link"];
+"Link_1_1" [label="Link_1_1"];
+"Link_2_1" [label="Link_2_1"];
+"Link_3_1" [label="Link_3_1"];
+"Link_4_1" [label="Link_4_1"];
+"Link_5_1" [label="Link_5_1"];
+"Link_6_1" [label="Link_6_1"];
+"Gripper_1" [label="Gripper_1"];
+"Left_jaw_1" [label="Left_jaw_1"];
+"Right_jaw_1" [label="Right_jaw_1"];
+node [shape=ellipse, color=blue, fontcolor=blue];
+"base_link" -> "joint1" [label="xyz: 0 0.000529 0.111 \nrpy: 0 -0 0"]
+"joint1" -> "Link_1_1"
+"Link_1_1" -> "joint2" [label="xyz: -0.05713 -0.020885 0.178378 \nrpy: 0 -0 0"]
+"joint2" -> "Link_2_1"
+"Link_2_1" -> "joint3" [label="xyz: 0.10013 0.001311 0.261007 \nrpy: 0 -0 0"]
+"joint3" -> "Link_3_1"
+"Link_3_1" -> "joint4" [label="xyz: -0.042999 -0.139695 0.021705 \nrpy: 0 -0 0"]
+"joint4" -> "Link_4_1"
+"Link_4_1" -> "joint5" [label="xyz: -0.039012 -0.121187 -0.001774 \nrpy: 0 -0 0"]
+"joint5" -> "Link_5_1"
+"Link_5_1" -> "joint6" [label="xyz: 0.039204 -0.033835 0 \nrpy: 0 -0 0"]
+"joint6" -> "Link_6_1"
+"Link_6_1" -> "gripper" [label="xyz: 0 -0.006085 0 \nrpy: 0 -0 0"]
+"gripper" -> "Gripper_1"
+"Gripper_1" -> "jaw1" [label="xyz: 0.007741 -0.039998 0.029551 \nrpy: 0 -0 0"]
+"jaw1" -> "Left_jaw_1"
+"Gripper_1" -> "jaw2" [label="xyz: 0.007741 -0.039998 -0.030449 \nrpy: 0 -0 0"]
+"jaw2" -> "Right_jaw_1"
+}
