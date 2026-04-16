@@ -8,9 +8,11 @@
     +Z  up
 
   Scene layout (all units metres):
-    counter_surface   box  1.20×0.60×0.04  centre (0.30,  0.00, −0.02)   top at z=0
-    espresso_machine  box  0.34×0.42×0.38  centre (0.45,  0.15,  0.19)   front face x=0.24
-    group_head        cyl  r=0.035 h=0.050  centre (0.24,  0.15,  0.12)   vertical, Z-axis
+    counter_surface   box  2.80×1.60×0.04  centre (0.60,  0.00, −0.02)   top at z=0
+    espresso_machine  box  0.34×0.42×0.38  centre (0.62,  0.15,  0.26)   front face x=0.45
+    group_head        cyl  r=0.035 h=0.050  centre (0.45,  0.15,  0.27)   vertical, Z-axis
+    grinder           box  0.20×0.25×0.40  centre (0.55, −0.40,  0.20)   left of machine, clear of arm
+    drip_tray         box  0.15×0.09×0.02  centre (0.45,  0.15,  0.01)   under group head
 -->
 <sdf version="1.8">
   <world name="barista">
@@ -78,21 +80,22 @@
     </model>
 
     <!-- ── Counter surface ──────────────────────────────────────────────── -->
-    <!--  1200 × 600 × 40 mm hardwood-style worktop.
+    <!--  2800 × 1600 × 40 mm hardwood-style worktop (full barista bar section).
           Top face at z=0; arm base sits on this surface.
-          Arm is near the back edge (x≈0); 600 mm of reach to the front (x≈0.6). -->
+          Arm at x=0 is 0.80 m from back edge and centred in Y —
+          counter extends 2.00 m forward, 0.80 m behind, 0.80 m each side. -->
     <model name="counter_surface">
       <static>true</static>
-      <pose>0.30 0.00 -0.02 0 0 0</pose>
+      <pose>0.60 0.00 -0.02 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry>
-            <box><size>1.20 0.60 0.04</size></box>
+            <box><size>2.80 1.60 0.04</size></box>
           </geometry>
         </collision>
         <visual name="visual">
           <geometry>
-            <box><size>1.20 0.60 0.04</size></box>
+            <box><size>2.80 1.60 0.04</size></box>
           </geometry>
           <material>
             <ambient>0.55 0.38 0.20 1</ambient>
@@ -104,12 +107,12 @@
     </model>
 
     <!-- ── Espresso machine body ─────────────────────────────────────────── -->
-    <!--  340(W) × 420(D) × 380(H) mm charcoal/black body.
-          Sits on the counter top (z=0).  Front face at x = 0.45 − 0.21 = 0.24 m.
-          Arm works in the gap between x=0 (base) and x=0.24 (machine front). -->
+    <!--  340(D) × 420(W) × 380(H) mm charcoal/black body.
+          Elevated 70 mm on a riser; bottom at z=0.07, front face at x=0.45.
+          Arm works in the gap between x=0 (base) and x=0.45 (machine front). -->
     <model name="espresso_machine">
       <static>true</static>
-      <pose>0.45 0.15 0.19 0 0 0</pose>
+      <pose>0.62 0.15 0.26 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry>
@@ -131,13 +134,13 @@
 
     <!-- ── E61 group head collar ─────────────────────────────────────────── -->
     <!--  Vertical cylinder (Z-axis) representing the 58 mm E61 locking collar.
-          r=35 mm outer radius, h=50 mm.  Centre at x=0.24 (machine front face),
-          y=0.15 (machine centre), z=0.12 (120 mm above counter — portafilter
-          insertion height).  Portafilter approaches from below, inserts 15 mm,
+          r=35 mm outer radius, h=50 mm.  Centre at x=0.45 (machine front face),
+          y=0.15 (machine centre), z=0.27 (270 mm above counter — comfortable
+          reach height for arm).  Portafilter approaches from below, inserts 15 mm,
           twists 30° to lock. -->
     <model name="group_head">
       <static>true</static>
-      <pose>0.24 0.15 0.12 0 0 0</pose>
+      <pose>0.45 0.15 0.27 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry>
@@ -152,6 +155,59 @@
             <ambient>0.65 0.65 0.65 1</ambient>
             <diffuse>0.80 0.80 0.80 1</diffuse>
             <specular>0.92 0.92 0.92 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ── Coffee grinder ───────────────────────────────────────────────────── -->
+    <!--  200(D) × 250(W) × 400(H) mm commercial grinder body.
+          Placed to the left of the machine (−Y side) with clearance for the arm
+          to operate without crowding.  Bottom at z=0, top (dose chute) at z=0.40.
+          Arm approaches dose chute from the front-left (x<0.55, y>-0.40). -->
+    <model name="grinder">
+      <static>true</static>
+      <pose>0.55 -0.40 0.20 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>0.20 0.25 0.40</size></box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box><size>0.20 0.25 0.40</size></box>
+          </geometry>
+          <material>
+            <ambient>0.10 0.10 0.10 1</ambient>
+            <diffuse>0.15 0.15 0.15 1</diffuse>
+            <specular>0.30 0.30 0.30 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ── Drip tray ─────────────────────────────────────────────────────────── -->
+    <!--  150 × 90 × 20 mm stainless drip tray.
+          Sits on counter directly below the group head (x=0.45, y=0.15).
+          Cup will sit on the tray top (z=0.02) during shot pull. -->
+    <model name="drip_tray">
+      <static>true</static>
+      <pose>0.45 0.15 0.01 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>0.15 0.09 0.02</size></box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box><size>0.15 0.09 0.02</size></box>
+          </geometry>
+          <material>
+            <ambient>0.60 0.62 0.63 1</ambient>
+            <diffuse>0.72 0.74 0.76 1</diffuse>
+            <specular>0.90 0.90 0.90 1</specular>
           </material>
         </visual>
       </link>
