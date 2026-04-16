@@ -1,0 +1,10 @@
+moveit_setup_assistant_config:
+  URDF:
+    package: arctos_moveit_config
+    relative_path: arctos_urdf.urdf.xacro
+  SRDF:
+    relative_path: arctos.srdf
+  CONFIG:
+    author_name: barista_ws
+    author_email: ""
+    generated_timestamp: 0

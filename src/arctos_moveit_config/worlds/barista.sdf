@@ -1,0 +1,161 @@
+<?xml version="1.0" ?>
+<!--
+  barista.sdf — Gazebo Harmonic world for the barista robot simulation.
+
+  Coordinate convention (world origin = arm base_link):
+    +X  forward (away from arm, toward machine)
+    +Y  left
+    +Z  up
+
+  Scene layout (all units metres):
+    counter_surface   box  1.20×0.60×0.04  centre (0.30,  0.00, −0.02)   top at z=0
+    espresso_machine  box  0.34×0.42×0.38  centre (0.45,  0.15,  0.19)   front face x=0.24
+    group_head        cyl  r=0.035 h=0.050  centre (0.24,  0.15,  0.12)   vertical, Z-axis
+-->
+<sdf version="1.8">
+  <world name="barista">
+
+    <!-- ── Physics ─────────────────────────────────────────────────────── -->
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- ── Required system plugins ─────────────────────────────────────── -->
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-sensors-system"
+            name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- ── Lighting ────────────────────────────────────────────────────── -->
+    <light name="sun" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+    </light>
+
+    <light name="fill_front" type="directional">
+      <cast_shadows>false</cast_shadows>
+      <pose>2 0 3 0 0 0</pose>
+      <diffuse>0.4 0.4 0.4 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <direction>-0.8 0.0 -0.6</direction>
+    </light>
+
+    <!-- ── Ground plane ─────────────────────────────────────────────────── -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane><normal>0 0 1</normal></plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <material>
+            <ambient>0.6 0.6 0.6 1</ambient>
+            <diffuse>0.6 0.6 0.6 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ── Counter surface ──────────────────────────────────────────────── -->
+    <!--  1200 × 600 × 40 mm hardwood-style worktop.
+          Top face at z=0; arm base sits on this surface.
+          Arm is near the back edge (x≈0); 600 mm of reach to the front (x≈0.6). -->
+    <model name="counter_surface">
+      <static>true</static>
+      <pose>0.30 0.00 -0.02 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>1.20 0.60 0.04</size></box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box><size>1.20 0.60 0.04</size></box>
+          </geometry>
+          <material>
+            <ambient>0.55 0.38 0.20 1</ambient>
+            <diffuse>0.65 0.47 0.28 1</diffuse>
+            <specular>0.08 0.06 0.04 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ── Espresso machine body ─────────────────────────────────────────── -->
+    <!--  340(W) × 420(D) × 380(H) mm charcoal/black body.
+          Sits on the counter top (z=0).  Front face at x = 0.45 − 0.21 = 0.24 m.
+          Arm works in the gap between x=0 (base) and x=0.24 (machine front). -->
+    <model name="espresso_machine">
+      <static>true</static>
+      <pose>0.45 0.15 0.19 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>0.34 0.42 0.38</size></box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box><size>0.34 0.42 0.38</size></box>
+          </geometry>
+          <material>
+            <ambient>0.12 0.12 0.12 1</ambient>
+            <diffuse>0.18 0.18 0.18 1</diffuse>
+            <specular>0.55 0.55 0.55 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ── E61 group head collar ─────────────────────────────────────────── -->
+    <!--  Vertical cylinder (Z-axis) representing the 58 mm E61 locking collar.
+          r=35 mm outer radius, h=50 mm.  Centre at x=0.24 (machine front face),
+          y=0.15 (machine centre), z=0.12 (120 mm above counter — portafilter
+          insertion height).  Portafilter approaches from below, inserts 15 mm,
+          twists 30° to lock. -->
+    <model name="group_head">
+      <static>true</static>
+      <pose>0.24 0.15 0.12 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder><radius>0.035</radius><length>0.050</length></cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder><radius>0.035</radius><length>0.050</length></cylinder>
+          </geometry>
+          <material>
+            <ambient>0.65 0.65 0.65 1</ambient>
+            <diffuse>0.80 0.80 0.80 1</diffuse>
+            <specular>0.92 0.92 0.92 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

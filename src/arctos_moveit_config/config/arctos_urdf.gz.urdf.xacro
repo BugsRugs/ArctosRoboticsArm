@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arctos_urdf">
+
+  <!-- World anchor: fixes base_link to the Gazebo world frame so physics
+       does not let the arm tip over. The static TF publisher in the launch
+       file handles the ROS TF side; this joint handles the physics side. -->
+  <link name="world"/>
+  <joint name="world_fixed" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Base robot URDF (links, joints, meshes) — no ros2_control inside -->
+  <xacro:include filename="$(find arctos_moveit_config)/config/arctos.urdf.xacro"/>
+
+  <!-- Gazebo hardware interface (gz_ros2_control/GazeboSimSystem) -->
+  <xacro:include filename="$(find arctos_moveit_config)/config/arctos_gz.ros2_control.xacro"/>
+  <xacro:arctos_gz_ros2_control name="ArctosGazeboSystem"/>
+
+  <!--
+    Gazebo system plugin: boots controller_manager inside gz-sim so that
+    ros2_control controllers can be spawned without a separate ros2_control_node.
+    The parameters path resolves via xacro to the installed share directory.
+  -->
+  <gazebo>
+    <plugin filename="gz_ros2_control-system"
+            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find arctos_moveit_config)/config/ros2_controllers.yaml</parameters>
+      <ros>
+        <remapping>~/robot_description:=/robot_description</remapping>
+      </ros>
+    </plugin>
+  </gazebo>
+
+</robot>
