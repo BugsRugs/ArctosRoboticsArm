@@ -1,0 +1,15 @@
+planning_pipelines:
+  pipeline_names:
+    - ompl
+
+# Default plan-request parameters read by PlanningComponent when arm.plan()
+# is called with no arguments.  Override per-call via PlanRequestParameters
+# if needed.
+arm:
+  plan_request_params:
+    planning_pipeline: ompl
+    planner_id: RRTConnectkConfigDefault
+    planning_attempts: 5
+    planning_time: 5.0
+    max_velocity_scaling_factor: 0.5
+    max_acceleration_scaling_factor: 0.5

@@ -14,5 +14,7 @@ endif()
 
 install(DIRECTORY config worlds DESTINATION share/${PROJECT_NAME})
 install(FILES .setup_assistant DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/spawn_scene_objects.py
+install(PROGRAMS
+  scripts/spawn_scene_objects.py
+  scripts/barista_task_node.py
   DESTINATION lib/${PROJECT_NAME})
