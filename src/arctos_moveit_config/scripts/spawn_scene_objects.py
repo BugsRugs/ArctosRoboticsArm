@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Populates the MoveIt planning scene with barista workspace collision objects.
 
-Publishes in two steps (separated by a short timer) so that remove operations
-are applied before the corresponding add operations arrive:
+Two-step population (separated by a short delay) so stale-remove arrives
+before add:
   Step 0  (t = 2.0 s)  — remove any stale objects from previous sessions
   Step 1  (t = 2.5 s)  — add all static scene objects
 
-All static geometry matches barista.sdf exactly.  Frame: "world".
+Uses the /apply_planning_scene SERVICE (not the /planning_scene topic).
+The topic uses VOLATILE durability — messages sent before move_group's
+subscriber connects are silently dropped.  The service call is guaranteed
+to be delivered once the service is available.
 
 Scene layout (metres, world origin = arm base_link):
-  counter          BOX  2.80×1.60×0.04  centre (0.60,  0.00, −0.02)  arm centred, 0.80m behind
+  counter          BOX  2.80×1.60×0.04  centre (0.60,  0.00, −0.02)
   espresso_machine BOX  0.34×0.42×0.38  centre (0.62,  0.15,  0.26)  front face x=0.45
   group_head       CYL  r=0.035 h=0.050  centre (0.45,  0.15,  0.27)  vertical Z
-  grinder          BOX  0.20×0.25×0.40  centre (0.55, −0.40,  0.20)  left, clear of arm
-  drip_tray        BOX  0.15×0.09×0.02  centre (0.45,  0.15,  0.01)  under group head
+  grinder          BOX  0.20×0.25×0.40  centre (0.55, −0.40,  0.20)
+  drip_tray        BOX  0.15×0.09×0.02  centre (0.45,  0.15,  0.01)
 
   portafilter  MoveIt-only (NOT in barista.sdf — manipulated object):
     basket     CYL  r=0.029 h=0.045  at object pose origin (vertical Z)
@@ -28,11 +31,15 @@ Scene layout (metres, world origin = arm base_link):
     5. Open gripper, retract       → portafilter stays locked to machine
 """
 
+import threading
+import time
+
 import rclpy
 from rclpy.node import Node
 
 from geometry_msgs.msg import Pose
 from moveit_msgs.msg import CollisionObject, PlanningScene
+from moveit_msgs.srv import ApplyPlanningScene
 from shape_msgs.msg import SolidPrimitive
 
 
@@ -94,43 +101,71 @@ def _make_object(
 class SceneObjectSpawner(Node):
     def __init__(self):
         super().__init__("scene_object_spawner")
-        self._pub = self.create_publisher(PlanningScene, "/planning_scene", 10)
-        self._step = 0
-        # Step 0 fires after 2 s (move_group needs time to start accepting scene updates)
-        self._timer = self.create_timer(2.0, self._tick)
+        self._cli = self.create_client(ApplyPlanningScene, "/apply_planning_scene")
+        # Run the two-step population in a background thread so we can use
+        # simple blocking wait_for_service() + call_async() without any
+        # timer/callback complexity.  The main thread spins the executor so
+        # service responses are processed normally.
+        threading.Thread(target=self._populate, daemon=True).start()
 
-    # ── Timer callbacks ───────────────────────────────────────────────────────
+    # ── Blocking service call (runs from background thread) ───────────────────
 
-    def _tick(self):
-        self._timer.cancel()
-        if self._step == 0:
-            self._remove_stale()
-            self._step = 1
-            self._timer = self.create_timer(0.5, self._tick)
-        elif self._step == 1:
-            self._add_scene_objects()
+    def _apply(self, scene: PlanningScene, label: str) -> bool:
+        """Send /apply_planning_scene and block until the response arrives.
 
-    def _remove_stale(self):
+        Uses threading.Event so the background thread waits while the main
+        thread's executor (rclpy.spin) processes the service response.
+        Avoids the 'Executor is already spinning' error from calling
+        spin_until_future_complete while another thread already spins the node.
+        """
+        while not self._cli.wait_for_service(timeout_sec=1.0):
+            self.get_logger().info("Waiting for /apply_planning_scene …")
+
+        req = ApplyPlanningScene.Request()
+        req.scene = scene
+        future = self._cli.call_async(req)
+
+        done = threading.Event()
+        future.add_done_callback(lambda _: done.set())
+        done.wait(timeout=10.0)
+
+        res = future.result()
+        ok = bool(res and res.success)
+        if ok:
+            self.get_logger().info(f"✓ Planning scene applied: {label}")
+        else:
+            self.get_logger().warn(
+                f"apply_planning_scene success=False for '{label}' (harmless on fresh start)"
+            )
+        return ok
+
+    # ── Two-step population ───────────────────────────────────────────────────
+
+    def _populate(self):
+        """Background thread: wait 2 s, remove stale, wait 0.5 s, add objects."""
+        time.sleep(2.0)
+        self._apply(self._remove_scene(), f"remove stale {_STALE_IDS}")
+        time.sleep(0.5)
+        self._apply(self._add_scene(), "counter, espresso_machine, group_head, grinder, drip_tray, portafilter")
+
+    @staticmethod
+    def _remove_scene() -> PlanningScene:
         scene = PlanningScene()
         scene.is_diff = True
-        stamp = self.get_clock().now().to_msg()
         for obj_id in _STALE_IDS:
             obj = CollisionObject()
             obj.header.frame_id = "world"
-            obj.header.stamp = stamp
             obj.id = obj_id
             obj.operation = CollisionObject.REMOVE
             scene.world.collision_objects.append(obj)
-        self._pub.publish(scene)
-        self.get_logger().info(f"Planning scene: removed stale objects {_STALE_IDS}")
+        return scene
 
-    def _add_scene_objects(self):
+    def _add_scene(self) -> PlanningScene:
         scene = PlanningScene()
         scene.is_diff = True
 
         # ── Counter surface ───────────────────────────────────────────────────
         # 2800×1600×40 mm hardwood top (full barista bar section).
-        # Arm at (0,0) is 0.80 m from back edge, centred in Y (0.80 m each side).
         scene.world.collision_objects.append(
             _make_object(
                 "counter",
@@ -140,8 +175,7 @@ class SceneObjectSpawner(Node):
         )
 
         # ── Espresso machine body ─────────────────────────────────────────────
-        # 340×420×380 mm.  Elevated 70 mm on a riser; bottom at z=0.07.
-        # Front face at x=0.45 — 450 mm reach from arm base.
+        # 340×420×380 mm.  Front face at x=0.45 — 450 mm reach from arm base.
         scene.world.collision_objects.append(
             _make_object(
                 "espresso_machine",
@@ -151,10 +185,7 @@ class SceneObjectSpawner(Node):
         )
 
         # ── E61 group head collar ─────────────────────────────────────────────
-        # Vertical cylinder (Z-axis), r=35 mm, h=50 mm.
-        # Centre at machine front face (x=0.45), 270 mm above counter —
-        # comfortable working height for the arm.
-        # Named object used as portafilter attach/detach reference in barista_task_node.
+        # Vertical cylinder (Z-axis), r=35 mm, h=50 mm, centre at (0.45, 0.15, 0.27).
         scene.world.collision_objects.append(
             _make_object(
                 "group_head",
@@ -164,8 +195,7 @@ class SceneObjectSpawner(Node):
         )
 
         # ── Coffee grinder ────────────────────────────────────────────────────
-        # 200×250×400 mm.  Left of machine (−Y side), set back for arm clearance.
-        # Bottom at z=0, dose chute (top) at z=0.40.
+        # 200×250×400 mm.  Left of machine (−Y side).  Dose chute (top) at z=0.40.
         scene.world.collision_objects.append(
             _make_object(
                 "grinder",
@@ -176,7 +206,6 @@ class SceneObjectSpawner(Node):
 
         # ── Drip tray ─────────────────────────────────────────────────────────
         # 150×90×20 mm stainless tray directly under the group head.
-        # Cup sits on tray top (z=0.02) during the pull shot step.
         scene.world.collision_objects.append(
             _make_object(
                 "drip_tray",
@@ -186,36 +215,23 @@ class SceneObjectSpawner(Node):
         )
 
         # ── Portafilter (MoveIt-only — not in barista.sdf) ────────────────────
-        # Two-primitive compound shape: E61 58mm basket + handle.
-        #
-        # Object pose: basket centre at rest position on counter (directly in
-        # front of the arm for easy pickup).  Primitives are in the object frame.
-        #
-        # Attach/detach API used by barista_task_node:
-        #   pick up  → AttachedCollisionObject ADD, link=Gripper_1
-        #   lock     → AttachedCollisionObject REMOVE + CollisionObject ADD at
-        #              group_head_locked_pose
+        # Two-primitive compound shape: E61 58 mm basket + handle.
+        # Object anchor = basket centre (0.20, 0.00, 0.0225 m above counter).
         pf = CollisionObject()
         pf.header.frame_id = "world"
         pf.id = "portafilter"
         pf.operation = CollisionObject.ADD
-
-        # Object anchor = basket centre (0.20, 0.00, 0.0225 m above counter)
         pf.pose.position.x = 0.20
         pf.pose.position.y = 0.00
         pf.pose.position.z = 0.0225
         pf.pose.orientation.w = 1.0
 
-        # Primitive 0 — basket: 58 mm diameter, 45 mm tall, vertical (Z-axis)
         basket = _cylinder_primitive(0.045, 0.029)
         basket_pose = Pose()
-        basket_pose.orientation.w = 1.0          # at object origin
+        basket_pose.orientation.w = 1.0
         pf.primitives.append(basket)
         pf.primitive_poses.append(basket_pose)
 
-        # Primitive 1 — handle: 35 mm dia × 130 mm long, offset −94 mm in Y
-        # (basket_radius 29 mm + handle_half_length 65 mm = 94 mm)
-        # Pointing toward −Y (away from machine) for clean arm approach.
         handle = _box_primitive(0.035, 0.130, 0.035)
         handle_pose = Pose()
         handle_pose.position.y = -0.094
@@ -225,11 +241,7 @@ class SceneObjectSpawner(Node):
 
         scene.world.collision_objects.append(pf)
 
-        self._pub.publish(scene)
-        self.get_logger().info(
-            "Planning scene populated: counter, espresso_machine, group_head, "
-            "grinder, drip_tray, portafilter"
-        )
+        return scene
 
 
 def main():

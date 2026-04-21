@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Barista task node — Phase 4 simple probe plan.
 
-Drives the Arctos end-effector through three "almost-touching" waypoints to
-verify that MoveIt2 can plan collision-free paths to each piece of barista
+Drives the Arctos end-effector through probe waypoints (home + staged moves)
+to verify that MoveIt2 can plan collision-free paths to each piece of barista
 equipment.  This is the seed for the full espresso state machine.
 
 Architecture note — two-step plan/execute:
@@ -14,13 +14,19 @@ requests when the mock hardware's current joint state (leftover from a prior
 run) doesn't match the plan's explicit start state.
 
 Waypoint geometry (world frame, +X forward, +Y left, +Z up):
-  0. home              — all joints zero (SRDF named state)
-  1. portafilter_probe — (0.20,  0.00, 0.07)  2.5 cm above basket top
-  2. grinder_probe     — (0.55, -0.40, 0.45)  5 cm above grinder top
-  3. group_head_probe  — (0.45,  0.15, 0.22)  2.5 cm below group head
+  - home              — all joints zero (SRDF named state)
+  - portafilter_probe — above basket (position-only)
+  - grinder_probe     — above grinder corner (position-only)
+  - group_head_probe  — well below group head, in front of machine (small sphere)
 
-End-effector orientation for all waypoints: gripper pointing downward.
-Quaternion (0, 0.7071, 0, 0.7071) = 90° rotation about world Y-axis.
+Why "home" between probes:
+  After portafilter_probe the arm is tucked low/forward (Gripper at z≈0.08, x≈0.20).
+  Planning a single OMPL path from that tucked pose directly to the grinder (−Y, high)
+  swings Link_4_1 through the group_head/espresso_machine volume, and ValidateSolution
+  rejects the plan even though the goal IK is fine.  Joint-space goal back to home
+  (all zeros) is robust because OMPL needs no IK and the corridor home↔probe stays
+  away from the machine front.  So the order is:
+     home → portafilter → home → grinder → home → group_head
 
 Run alongside demo.launch.py (or gazebo.launch.py):
   ros2 run arctos_moveit_config barista_task_node.py
@@ -56,8 +62,6 @@ from shape_msgs.msg import SolidPrimitive
 # Waypoint definitions
 # ---------------------------------------------------------------------------
 
-_Q_DOWN = dict(x=0.0, y=0.7071068, z=0.0, w=0.7071068)
-
 # All robot joints in /joint_states order
 _ALL_JOINTS = ["jaw1", "jaw2", "joint1", "joint2", "joint3", "joint4", "joint5", "joint6"]
 _ARM_JOINTS  = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6"]
@@ -65,26 +69,44 @@ _ARM_JOINTS  = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6"]
 WAYPOINTS = [
     {
         "name": "portafilter_probe",
-        "desc": "2.5 cm above portafilter basket top",
-        "position": (0.20,  0.00, 0.07),
-        "orientation": _Q_DOWN,
+        "desc": "above portafilter basket top (position-only goal)",
+        "position": (0.20, 0.00, 0.08),
+        "orientation": None,
+        "position_sphere_radius_m": 0.02,
+        "allowed_planning_time": 15.0,
+        "num_planning_attempts": 16,
     },
     {
         "name": "grinder_probe",
         # Closest accessible point above the grinder: front-inner corner.
         # Grinder BOX centre (0.55, -0.40, 0.20), half-extents (0.10, 0.125, 0.20).
         # Front-inner corner ≈ (0.45, -0.275, 0.40 top) → probe at z=0.46.
-        # No orientation constraint here — position-only lets KDL find a
-        # comfortable joint configuration for this lateral reach.
         "desc": "6 cm above grinder closest corner (position-only goal)",
         "position": (0.45, -0.275, 0.46),
-        "orientation": None,  # position-only for grinder
+        "orientation": None,
+        "position_sphere_radius_m": 0.03,
+        "allowed_planning_time": 20.0,
+        "num_planning_attempts": 16,
     },
     {
         "name": "group_head_probe",
-        "desc": "2.5 cm below group head (approach from below)",
-        "position": (0.45,  0.15, 0.22),
-        "orientation": _Q_DOWN,
+        # group_head cylinder: centre (0.45, 0.15, 0.27), r=0.035, h=0.050 →
+        # occupies x≈[0.415,0.485], y≈[0.115,0.185], z≈[0.245,0.295].
+        # Espresso machine front face at x=0.45.  Drip tray top at z=0.02.
+        # Free space below the group head and in front of the machine is
+        # roughly x<0.45 and 0.02<z<0.245.  Probe centre (0.38, 0.15, 0.12)
+        # with a 2 cm sphere stays solidly inside that pocket:
+        #   • clearance to group_head ≈ 8.8 cm
+        #   • clearance to machine front face ≈ 5 cm
+        #   • clearance above drip tray ≈ 8 cm
+        # Small sphere also stops OMPL from picking a goal whose Gripper_1
+        # mesh pokes into the group_head (previous 4 cm sphere overlapped it).
+        "desc": "12 cm below group head, in front of machine (position-only)",
+        "position": (0.38, 0.15, 0.12),
+        "orientation": None,
+        "position_sphere_radius_m": 0.02,
+        "allowed_planning_time": 20.0,
+        "num_planning_attempts": 24,
     },
 ]
 
@@ -134,11 +156,16 @@ def _current_robot_state(node: "BaristaTaskNode") -> RobotState:
     return rs
 
 
-def _base_request(start_state: RobotState) -> MotionPlanRequest:
+def _base_request(
+    start_state: RobotState,
+    *,
+    num_planning_attempts: int = 10,
+    allowed_planning_time: float = 10.0,
+) -> MotionPlanRequest:
     req = MotionPlanRequest()
     req.group_name = "arm"
-    req.num_planning_attempts = 10
-    req.allowed_planning_time = 10.0
+    req.num_planning_attempts = num_planning_attempts
+    req.allowed_planning_time = allowed_planning_time
     req.max_velocity_scaling_factor = 0.5
     req.max_acceleration_scaling_factor = 0.5
     req.planner_id = "RRTConnectkConfigDefault"
@@ -170,15 +197,27 @@ def _home_request(start: RobotState) -> MotionPlanRequest:
     return req
 
 
-def _pose_request(position: tuple, orientation, start: RobotState) -> MotionPlanRequest:
+def _pose_request(
+    position: tuple,
+    orientation,
+    start: RobotState,
+    *,
+    position_sphere_radius_m: float = 0.01,
+    num_planning_attempts: int = 10,
+    allowed_planning_time: float = 10.0,
+) -> MotionPlanRequest:
     """Build a pose goal request.
 
     orientation: dict with x/y/z/w keys, or None for position-only.
     """
-    req = _base_request(start)
+    req = _base_request(
+        start,
+        num_planning_attempts=num_planning_attempts,
+        allowed_planning_time=allowed_planning_time,
+    )
     c = Constraints()
 
-    # Position constraint — 1 cm sphere
+    # Position constraint — default 1 cm sphere (wider spheres optional per waypoint)
     pc = PositionConstraint()
     pc.header.frame_id = "world"
     pc.link_name = "Gripper_1"
@@ -188,7 +227,7 @@ def _pose_request(position: tuple, orientation, start: RobotState) -> MotionPlan
     bv = BoundingVolume()
     sp = SolidPrimitive()
     sp.type = SolidPrimitive.SPHERE
-    sp.dimensions = [0.01]
+    sp.dimensions = [float(position_sphere_radius_m)]
     bv.primitives = [sp]
     centre = Pose()
     centre.position.x = float(position[0])
@@ -327,27 +366,58 @@ def main() -> None:
             _log("services_unavailable")
             return
 
-        # Step 0 — home (plan from actual current state)
+        def go_home(label: str) -> bool:
+            logger.info(f"→ retreating to home ({label}) …")
+            start_h = _current_robot_state(node)
+            ok_h = node.plan_and_execute(_home_request(start_h), f"home_{label}")
+            if not ok_h:
+                _log("home_failed", label=label)
+            return ok_h
+
+        # Initial retreat to home (plan from actual current state).
         logger.info("Step 0: moving to home position …")
         start = _current_robot_state(node)
         _log("start_state_read",
              joints=dict(zip(start.joint_state.name, start.joint_state.position)))
         node.plan_and_execute(_home_request(start), "home")
 
-        # Steps 1–3 — probe each waypoint from home (re-read current state
-        # after each move so every plan starts exactly where the arm is).
+        # For every probe: home → probe → home.  Joint-space "home" between
+        # probes avoids tucked-pose path-segments that swing mid-arm links
+        # through the espresso machine / group_head volume.
+        succeeded = 0
         for i, wp in enumerate(WAYPOINTS, start=1):
             logger.info(f"Step {i}: {wp['name']} — {wp['desc']}")
             start = _current_robot_state(node)
             ok = node.plan_and_execute(
-                _pose_request(wp["position"], wp["orientation"], start),
+                _pose_request(
+                    wp["position"],
+                    wp["orientation"],
+                    start,
+                    position_sphere_radius_m=float(
+                        wp.get("position_sphere_radius_m", 0.01)
+                    ),
+                    num_planning_attempts=int(wp.get("num_planning_attempts", 10)),
+                    allowed_planning_time=float(
+                        wp.get("allowed_planning_time", 10.0)
+                    ),
+                ),
                 wp["name"],
             )
-            if not ok:
+            if ok:
+                succeeded += 1
+            else:
                 _log("waypoint_failed", step=i, waypoint=wp["name"])
 
-        _log("probe_run_complete", waypoints_attempted=len(WAYPOINTS))
-        logger.info("Probe run complete.")
+            # Retreat to home before the next probe (also after the last one,
+            # so re-running the script always starts from a known good config).
+            go_home(wp["name"])
+
+        _log("probe_run_complete",
+             waypoints_attempted=len(WAYPOINTS),
+             waypoints_succeeded=succeeded)
+        logger.info(
+            f"Probe run complete: {succeeded}/{len(WAYPOINTS)} probes reached."
+        )
 
     except Exception as exc:
         _log("fatal_exception", error=str(exc), error_type=type(exc).__name__)
